@@ -1,0 +1,10 @@
+[package]
+name = "iconlets"
+version = "0.1.0"
+edition = "2024"
+description = "Tiny Wayland status programs shown as a minimized window's icon and title"
+license = "MIT"
+
+[dependencies]
+smithay-client-toolkit = { version = "0.19.2", default-features = false, features = ["calloop"] }
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
