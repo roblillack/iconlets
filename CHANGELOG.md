@@ -10,6 +10,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+## [0.1.0] - 2026-12-04
+
 First release.
 
 ### Added
@@ -35,4 +37,5 @@ First release.
   protocol.
 
 <!-- next-url -->
-[Unreleased]: https://github.com/roblillack/iconlets/commits/HEAD
+[Unreleased]: https://github.com/roblillack/iconlets/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/roblillack/iconlets/commits/v0.1.0
