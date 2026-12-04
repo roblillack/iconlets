@@ -373,18 +373,24 @@ static char * test_xpm[] = {
 
     #[test]
     fn xpm_symbols_and_names() {
-        let src = XPM
-            .replace("c #FF0000", "c #FF0000 s Back0")
-            .replace("c #00ff00", "c light sea green");
+        let src = XPM.replace("c #FF0000", "c #FF0000 s Back0");
         let plain = Image::from_xpm(&src).unwrap();
         assert_eq!(plain.pixels[0], R);
-        // light sea green comes from rgb.txt, which may not be installed.
-        if parse_color("light sea green").is_some() {
-            assert_eq!(plain.pixels[2], 0xFF20B2AA);
-        }
         let img = Image::from_xpm_with(&src, &[("Back0", 0xFF123456)]).unwrap();
         assert_eq!(img.pixels[0], 0xFF123456);
         assert_eq!(img.pixels[1], 0);
+
+        // Color names may contain spaces. light sea green comes from
+        // rgb.txt, which may not be installed; the error then shows that the
+        // whole name was read.
+        let named = src.replace("c #00ff00", "c light sea green");
+        match parse_color("light sea green") {
+            Some(_) => assert_eq!(Image::from_xpm(&named).unwrap().pixels[2], 0xFF20B2AA),
+            None => assert_eq!(
+                Image::from_xpm(&named).unwrap_err(),
+                "bad color \"light sea green\""
+            ),
+        }
     }
 
     #[test]
