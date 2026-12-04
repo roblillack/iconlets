@@ -14,8 +14,11 @@ pub const OPAQUE: u32 = 0xFF00_0000;
 /// any non-zero alpha as opaque.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Image {
+    /// Width in pixels.
     pub width: usize,
+    /// Height in pixels.
     pub height: usize,
+    /// The `width * height` pixels, row by row from the top left.
     pub pixels: Vec<u32>,
 }
 

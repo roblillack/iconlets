@@ -41,6 +41,8 @@
 //! switchers through KDE's `org_kde_plasma_shell` where available. The window
 //! itself shows the icon centered on white.
 
+#![warn(missing_docs)]
+
 mod args;
 mod color;
 mod font;
