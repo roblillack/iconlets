@@ -98,7 +98,8 @@ client can
 
 The generated bindings use the `bitflags` crate, for the menu items' state.
 
-[Canoe](https://github.com/roblillack/canoe) implements it. `Iconlet::run`
+[Canoe](https://github.com/roblillack/canoe) implements it. As a draft, it
+may still change incompatibly, and the bindings with it. `Iconlet::run`
 declares its window an iconlet with it (unless `-w` asks for a normal
 window); [wspeyes](https://github.com/roblillack/wspeyes) use the icon's
 position and surface.

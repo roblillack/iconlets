@@ -2,6 +2,9 @@
 //! minimized window's icon is, drawing it with a surface, and declaring a
 //! window an iconlet, the icon's tooltip and menu, and whether it is
 //! selected.
+//!
+//! The protocol is a draft, implemented by [Canoe](https://github.com/roblillack/canoe)
+//! so far. It may still change incompatibly, and these bindings with it.
 
 #![allow(missing_docs, clippy::all)]
 
