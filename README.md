@@ -4,7 +4,7 @@ A Rust library for tiny Wayland status programs that live as a minimized
 window, showing their status through the window's icon and title — the
 Wayland take on X11 utils like [xbatticon](https://github.com/jcs/xbatticon)
 and [xcalicon](https://github.com/jcs/xcalicon). Think of it as the equivalent
-to dockapps for desktops with icons. Used by
+to [dockapps](https://www.dockapps.net/) for desktops with icons. Used by
 [wbatticon](https://github.com/roblillack/wbatticon),
 [wcalicon](https://github.com/roblillack/wcalicon),
 [wcpuload](https://github.com/roblillack/wcpuload),
@@ -98,9 +98,9 @@ client can
 
 The generated bindings use the `bitflags` crate, for the menu items' state.
 
-[canoe](https://github.com/roblillack/canoe) implements it. `Iconlet::run`
+[Canoe](https://github.com/roblillack/canoe) implements it. `Iconlet::run`
 declares its window an iconlet with it (unless `-w` asks for a normal
-window); [weyes](../weyes) and [wspeyes](../wspeyes) use the icon's
+window); [wspeyes](https://github.com/roblillack/wspeyes) use the icon's
 position and surface.
 
 ## License
