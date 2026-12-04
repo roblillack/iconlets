@@ -5,8 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_output, delegate_registry, delegate_shm, delegate_xdg_shell,
-    delegate_xdg_window,
+    delegate_dispatch2, delegate_registry,
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
@@ -454,11 +453,7 @@ impl Dispatch<XdgToplevelIconV1, ()> for App {
     }
 }
 
-delegate_compositor!(App);
-delegate_output!(App);
-delegate_shm!(App);
-delegate_xdg_shell!(App);
-delegate_xdg_window!(App);
+delegate_dispatch2!(App);
 delegate_registry!(App);
 
 pub(crate) fn run(cfg: Iconlet, status_fn: Box<dyn FnMut() -> Status>) {
