@@ -33,3 +33,6 @@ First release.
 - `parse_color` reads X11 color specifications.
 - `iconlets::protocol`: client bindings for the draft `xx-iconlet-v1`
   protocol.
+
+<!-- next-url -->
+[Unreleased]: https://github.com/roblillack/iconlets/commits/HEAD
