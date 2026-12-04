@@ -26,24 +26,31 @@ fn main() {
     iconlet.run(move || Status {
         title: greeting.clone(),
         icon: icon.clone(),
+        tooltip: format!("{greeting}, world!"),
     });
 }
 ```
 
 `run` asks for the `Status` at startup and then once per interval (a second
 by default, aligned to the wall clock; see `Iconlet::interval`), and updates
-the title and icon when they changed. Everything else is handled here:
+the title, icon and tooltip when they changed (the tooltip shows with
+xx-iconlet-v1 only; leave it empty for none). Everything else is handled here:
 
 * the icon is set through
   [`xdg-toplevel-icon-v1`](https://wayland.app/protocols/xdg-toplevel-icon-v1)
   at every size and output scale the compositor asks for (without it, only
   the title shows the status);
-* the window asks to be minimized after mapping and whenever it's activated
-  again, and to be left out of window switchers through KDE's
+* the window is declared an iconlet through
+  [xx-iconlet-v1](#the-xx-iconlet-v1-protocol) where the compositor has it;
+  otherwise it asks to be minimized after mapping and whenever it's
+  activated again, and to be left out of window switchers through KDE's
   `org_kde_plasma_shell` where available, since Wayland has no initial
   iconic state;
 * `parse_args` handles the standard `-w` (normal window) and `-d display`
-  options getopt-style, alongside the iconlet's own.
+  options getopt-style, alongside the iconlet's own;
+* `on_activate` lets the iconlet respond when the user activates its icon
+  (with xx-iconlet-v1 only), for example by highlighting it for a moment:
+  the handler says when to update again for the highlight to end.
 
 Icons are drawn with `Image`, a minimal ARGB image made for porting X11
 icons and dockapps:
@@ -52,6 +59,8 @@ icons and dockapps:
   overrides symbolic colors (`s Back0`), like `XpmColorSymbol`;
 * `copy_area` works like `XCopyArea` from a parts pixmap, `blit` draws with
   transparency, and `fill_rect`, `crop` and `scaled` do what they say;
+* `premultiplied` resizes an image for a `wl_shm` buffer, the way icons are
+  offered (see below);
 * `draw_text` writes in the X11 `5x8` fixed font, positioned by baseline like
   `XDrawString`;
 * `to_pam` saves an image for a look at it from tests.
@@ -62,6 +71,37 @@ icons and dockapps:
 Icons are offered at the sizes the compositor asks for: shrunk by area
 averaging, so that thin lines and small digits fade rather than vanish, and
 grown by repeating pixels, which keeps pixel art crisp.
+
+## The xx-iconlet-v1 protocol
+
+`protocol/xx-iconlet-v1.xml` is a draft of a Wayland protocol made for
+iconlets, and `iconlets::protocol` has its client bindings. With it a
+client can
+
+* declare its window an iconlet (`set_iconlet`): the compositor keeps it
+  minimized from the start instead of being asked to after mapping, never
+  restores it (activating its icon sends `activate`, with an xdg-activation
+  token for a window the client may open in response), leaves it out of
+  window lists and switchers, and gives its icon a stable place ahead of
+  other minimized windows;
+* learn where its window's icon is shown (`icon_geometry`, `icon_hidden`),
+  for icons that relate to the rest of the screen, like eyes following the
+  pointer;
+* draw the icon with a `wl_surface` of its own (`get_icon_surface`),
+  updated at will and paced by frame callbacks, instead of handing the
+  compositor a new immutable xdg-toplevel-icon for every change;
+* give the icon a tooltip (`set_tooltip`, UTF-8 text of
+  one or more lines) and a menu (`create_menu`, `set_menu`) of actions,
+  checkboxes and radio buttons, whose picked items come back as
+  `menu_action`, and hear when the user selects the icon (`selected`,
+  `deselected`).
+
+The generated bindings use the `bitflags` crate, for the menu items' state.
+
+[canoe](https://github.com/roblillack/canoe) implements it. `Iconlet::run`
+declares its window an iconlet with it (unless `-w` asks for a normal
+window); [weyes](../weyes) and [wspeyes](../wspeyes) use the icon's
+position and surface.
 
 ## License
 

@@ -129,7 +129,7 @@ impl Image {
     /// area-averaged when shrinking, so thin lines and small digits fade
     /// rather than vanish, and nearest-neighbour when growing, which keeps
     /// pixel art crisp.
-    pub(crate) fn premultiplied(&self, w: usize, h: usize) -> Vec<u32> {
+    pub fn premultiplied(&self, w: usize, h: usize) -> Vec<u32> {
         fn premultiply(p: u32) -> u32 {
             let a = p >> 24;
             let ch = |shift: u32| ((p >> shift & 0xFF) * a + 127) / 255;

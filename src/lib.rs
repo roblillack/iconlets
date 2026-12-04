@@ -17,12 +17,13 @@
 //! iconlet.run(move || Status {
 //!     title: greeting.clone(),
 //!     icon: icon.clone(),
+//!     tooltip: format!("{greeting}, world!"),
 //! });
 //! ```
 //!
 //! [`Iconlet::run`] asks for the [`Status`] at startup and then once per
-//! [interval](Iconlet::interval), and updates the window title and icon when
-//! they changed. The icon is set through the `xdg-toplevel-icon-v1` protocol,
+//! [interval](Iconlet::interval), and updates the window title, icon and
+//! tooltip when they changed. The icon is set through the `xdg-toplevel-icon-v1` protocol,
 //! and offered at every size and scale the compositor asks for (shrunk by
 //! area averaging, grown by pixel replication).
 //!
@@ -30,21 +31,27 @@
 //! drawing operations X11 icons and dockapps need, including text in the X11
 //! `5x8` font; [`parse_color`] reads X11 color names for color options.
 //!
-//! Wayland has no initial iconic state, and clients can neither refuse being
-//! restored nor see that they're minimized. So iconlets ask to be minimized
-//! right after their window is mapped, and again whenever it gets activated
-//! (which restoring it does), and to be left out of window switchers through
-//! KDE's `org_kde_plasma_shell` where available. The window itself shows the
-//! icon centered on white.
+//! Where the compositor has [`xx-iconlet-v1`](protocol), the window is
+//! declared an iconlet: the compositor keeps it minimized from the start,
+//! never shows it and leaves it out of window lists and switchers.
+//! Otherwise, since Wayland has no initial iconic state and clients can
+//! neither refuse being restored nor see that they're minimized, iconlets ask
+//! to be minimized right after their window is mapped, and again whenever it
+//! gets activated (which restoring it does), and to be left out of window
+//! switchers through KDE's `org_kde_plasma_shell` where available. The window
+//! itself shows the icon centered on white.
 
 mod args;
 mod color;
 mod font;
 mod image;
+pub mod protocol;
 mod wayland;
 
-use std::fmt::Display;
+use std::cell::RefCell;
+use std::fmt::{self, Debug, Display};
 use std::process::exit;
+use std::rc::Rc;
 use std::time::Duration;
 
 pub use color::parse_color;
@@ -58,15 +65,35 @@ pub struct Status {
     /// The window icon. Non-square images are centered on a transparent
     /// square.
     pub icon: Image,
+    /// The icon's tooltip, of one or more lines, or empty for none. Only
+    /// compositors with [`xx-iconlet-v1`](protocol) show it, and only for a
+    /// minimized iconlet (not with `-w`).
+    pub tooltip: String,
 }
 
+/// Handles the user activating the icon; see [`Iconlet::on_activate`].
+type ActivateHandler = Rc<RefCell<dyn FnMut() -> Option<Duration>>>;
+
 /// Configures and runs an iconlet.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Iconlet {
     app_id: String,
     display: Option<String>,
     minimized: bool,
     interval: Duration,
+    on_activate: Option<ActivateHandler>,
+}
+
+impl Debug for Iconlet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Iconlet")
+            .field("app_id", &self.app_id)
+            .field("display", &self.display)
+            .field("minimized", &self.minimized)
+            .field("interval", &self.interval)
+            .field("on_activate", &self.on_activate.is_some())
+            .finish()
+    }
 }
 
 impl Iconlet {
@@ -79,6 +106,7 @@ impl Iconlet {
             display: None,
             minimized: true,
             interval: Duration::from_secs(1),
+            on_activate: None,
         }
     }
 
@@ -105,6 +133,19 @@ impl Iconlet {
     pub fn interval(mut self, interval: Duration) -> Self {
         assert!(!interval.is_zero(), "iconlet interval must not be zero");
         self.interval = interval;
+        self
+    }
+
+    /// Calls `handler` when the user activates the icon, for example by
+    /// double-clicking it, and then updates the status right away.
+    /// `handler` returns how long until the status should be updated once
+    /// more, for a response that wears off before the next regular update,
+    /// or `None`.
+    ///
+    /// Only compositors with [`xx-iconlet-v1`](protocol) say when the icon
+    /// is activated, and only for a minimized iconlet (not with `-w`).
+    pub fn on_activate(mut self, handler: impl FnMut() -> Option<Duration> + 'static) -> Self {
+        self.on_activate = Some(Rc::new(RefCell::new(handler)));
         self
     }
 

@@ -6,5 +6,7 @@ description = "Tiny Wayland status programs shown as a minimized window's icon a
 license = "MIT"
 
 [dependencies]
+bitflags = "2"
 smithay-client-toolkit = { version = "0.19.2", default-features = false, features = ["calloop"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+wayland-scanner = "0.31"

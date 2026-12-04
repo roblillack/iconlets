@@ -10,7 +10,7 @@ use smithay_client_toolkit::{
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
-            EventLoop,
+            EventLoop, LoopHandle,
             timer::{TimeoutAction, Timer},
         },
         calloop_wayland_source::WaylandSource,
@@ -43,7 +43,8 @@ use wayland_protocols_plasma::plasma_shell::client::{
     org_kde_plasma_surface::{self, OrgKdePlasmaSurface},
 };
 
-use crate::{Iconlet, Image, Status};
+use crate::protocol::{xx_iconic_toplevel_v1, xx_iconlet_manager_v1};
+use crate::{ActivateHandler, Iconlet, Image, Status};
 
 const WINDOW_WIDTH: u32 = 200;
 const WINDOW_HEIGHT: u32 = 100;
@@ -72,6 +73,7 @@ struct App {
     output_state: OutputState,
     shm: Shm,
     qh: QueueHandle<App>,
+    loop_handle: LoopHandle<'static, App>,
 
     window: Window,
     pool: SlotPool,
@@ -80,8 +82,14 @@ struct App {
     height: u32,
     scale: i32,
     configured: bool,
+    /// Ask to be minimized after mapping and whenever activated: the
+    /// fallback for compositors without xx-iconlet-v1.
     stay_minimized: bool,
     activated: bool,
+    /// The window was declared an iconlet; never destroyed, since that would
+    /// undo it.
+    iconic: Option<xx_iconic_toplevel_v1::XxIconicToplevelV1>,
+    on_activate: Option<ActivateHandler>,
 
     icon_manager: Option<XdgToplevelIconManagerV1>,
     icon_sizes: Vec<i32>,
@@ -96,16 +104,28 @@ struct App {
     status_fn: Box<dyn FnMut() -> Status>,
     title: Option<String>,
     icon: Image,
+    tooltip: String,
     exit: bool,
 }
 
 impl App {
     /// Fetches the status and shows whatever changed.
     fn update(&mut self) {
-        let Status { title, icon } = (self.status_fn)();
+        let Status {
+            title,
+            icon,
+            tooltip,
+        } = (self.status_fn)();
         if self.title.as_ref() != Some(&title) {
             self.window.set_title(title.clone());
             self.title = Some(title);
+        }
+        if tooltip != self.tooltip {
+            // Takes effect right away, without a commit.
+            if let Some(iconic) = &self.iconic {
+                iconic.set_tooltip(tooltip.clone());
+            }
+            self.tooltip = tooltip;
         }
         if icon != self.icon {
             self.icon = icon;
@@ -114,6 +134,23 @@ impl App {
                 self.set_icon();
                 self.draw();
             }
+        }
+    }
+
+    /// The user activated the icon: let the iconlet respond and show it.
+    fn activate(&mut self) {
+        let Some(handler) = self.on_activate.clone() else {
+            return;
+        };
+        let again = (handler.borrow_mut())();
+        self.update();
+        if let Some(delay) = again {
+            // Just after, like the regular updates.
+            let timer = Timer::from_duration(delay + Duration::from_millis(5));
+            let _ = self.loop_handle.insert_source(timer, |_, _, app| {
+                app.update();
+                TimeoutAction::Drop
+            });
         }
     }
 
@@ -352,6 +389,35 @@ impl Dispatch<XdgToplevelIconManagerV1, ()> for App {
     }
 }
 
+impl Dispatch<xx_iconlet_manager_v1::XxIconletManagerV1, ()> for App {
+    fn event(
+        _: &mut Self,
+        _: &xx_iconlet_manager_v1::XxIconletManagerV1,
+        _: xx_iconlet_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<xx_iconic_toplevel_v1::XxIconicToplevelV1, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &xx_iconic_toplevel_v1::XxIconicToplevelV1,
+        event: xx_iconic_toplevel_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        // Where the icon is doesn't matter. The activation token would let a
+        // window take focus, but iconlets have none to open.
+        if let xx_iconic_toplevel_v1::Event::Activate { .. } = event {
+            app.activate();
+        }
+    }
+}
+
 impl Dispatch<OrgKdePlasmaShell, ()> for App {
     fn event(
         _: &mut Self,
@@ -441,11 +507,25 @@ pub(crate) fn run(cfg: Iconlet, status_fn: Box<dyn FnMut() -> Status>) {
     let window = xdg_shell.create_window(surface, WindowDecorations::RequestServer, &qh);
     window.set_app_id(&cfg.app_id);
 
-    // Keep the always-minimized window out of window switchers where the
-    // compositor supports KDE's hint for that (set_skip_switcher is v5+).
-    // The plasma surface is never destroyed, since that would drop the hint;
-    // dropping the proxy doesn't destroy it.
+    // Declare the window an iconlet before its first commit, so that the
+    // compositor keeps it minimized from the start, never shows it and
+    // leaves it out of window lists and switchers.
+    let iconic = globals
+        .bind::<xx_iconlet_manager_v1::XxIconletManagerV1, _, _>(&qh, 1..=1, ())
+        .ok()
+        .filter(|_| cfg.minimized)
+        .map(|manager| {
+            let iconic = manager.get_iconic_toplevel(window.xdg_toplevel(), &qh, ());
+            iconic.set_iconlet();
+            iconic
+        });
+
+    // Otherwise keep the always-minimized window out of window switchers
+    // where the compositor supports KDE's hint for that (set_skip_switcher
+    // is v5+). The plasma surface is never destroyed, since that would drop
+    // the hint; dropping the proxy doesn't destroy it.
     if cfg.minimized
+        && iconic.is_none()
         && let Ok(plasma_shell) = globals.bind::<OrgKdePlasmaShell, _, _>(&qh, 5..=8, ())
     {
         plasma_shell
@@ -458,11 +538,16 @@ pub(crate) fn run(cfg: Iconlet, status_fn: Box<dyn FnMut() -> Status>) {
     let icon_pool = SlotPool::new(64 * 64 * 4, &shm)
         .unwrap_or_else(|e| die(format!("failed to create shm pool: {e}")));
 
+    let mut event_loop: EventLoop<App> =
+        EventLoop::try_new().unwrap_or_else(|e| die(format!("event loop: {e}")));
+    let handle = event_loop.handle();
+
     let mut app = App {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
         shm,
         qh: qh.clone(),
+        loop_handle: handle.clone(),
         window,
         pool,
         buffer: None,
@@ -470,8 +555,10 @@ pub(crate) fn run(cfg: Iconlet, status_fn: Box<dyn FnMut() -> Status>) {
         height: WINDOW_HEIGHT,
         scale: 1,
         configured: false,
-        stay_minimized: cfg.minimized,
+        stay_minimized: cfg.minimized && iconic.is_none(),
         activated: false,
+        iconic,
+        on_activate: cfg.on_activate.clone(),
         icon_manager,
         icon_sizes: Vec::new(),
         pending_icon_sizes: Vec::new(),
@@ -481,15 +568,13 @@ pub(crate) fn run(cfg: Iconlet, status_fn: Box<dyn FnMut() -> Status>) {
         status_fn,
         title: None,
         icon: Image::new(0, 0),
+        tooltip: String::new(),
         exit: false,
     };
     app.update();
     // Initial commit without a buffer; the compositor answers with a configure.
     app.window.commit();
 
-    let mut event_loop: EventLoop<App> =
-        EventLoop::try_new().unwrap_or_else(|e| die(format!("event loop: {e}")));
-    let handle = event_loop.handle();
     WaylandSource::new(conn, event_queue)
         .insert(handle.clone())
         .unwrap_or_else(|e| die(format!("event loop: {e}")));
