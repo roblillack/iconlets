@@ -2,8 +2,13 @@
 name = "iconlets"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 description = "Tiny Wayland status programs shown as a minimized window's icon and title"
 license = "MIT"
+repository = "https://github.com/roblillack/iconlets"
+readme = "README.md"
+keywords = ["wayland", "dockapp", "icon", "xpm", "status"]
+categories = ["gui", "os::unix-apis"]
 
 [dependencies]
 bitflags = "2"
